@@ -32,6 +32,7 @@ mod kokoro_pool;
 mod vps_agent;
 mod world_lab;
 mod api_docs;
+mod ai_gate;
 
 use db::Db;
 
@@ -437,7 +438,7 @@ fn sync_web_assets(root: &Path) {
 async fn maybe_launch_aruaru_llm() {
     let aruaru_llm_bind = std::env::var("ARUARU_LLM_BIND").unwrap_or_else(|_| "127.0.0.1:4600".to_string());
     let health_url = format!("http://{aruaru_llm_bind}/healthz");
-    let client = reqwest::Client::builder()
+    let client = reqwest::Client::builder().default_headers(crate::llm_tenant_headers())
         .timeout(std::time::Duration::from_millis(700))
         .build()
         .expect("building a minimal reqwest client cannot fail");
@@ -733,6 +734,13 @@ pub(crate) fn llm_connect_url(method: &str) -> String {
     format!("{}/aruaru_llm.Llm/{}", aruaru_llm_base_url(), method)
 }
 
+/// aruaru-llm の受付制御(サイト別公平キュー)に使うサイト名ヘッダ。全ての aruaru-llm 呼び出しに付ける。
+pub(crate) fn llm_tenant_headers() -> reqwest::header::HeaderMap {
+    let mut h = reqwest::header::HeaderMap::new();
+    h.insert("x-tenant", reqwest::header::HeaderValue::from_static("open-english"));
+    h
+}
+
 /// クエリ文字列の値のパーセントデコード(`+`は空白)。
 fn query_decode(x: &str) -> String {
     let b = x.replace('+', " ").into_bytes();
@@ -830,7 +838,7 @@ fn sanitize_public_json(v: &mut serde_json::Value) {
 /// aruaru-llm(open-cuda)の状態を、各サイトの画面が(閲覧者の端末に無くても)表示できるようにする。
 async fn proxy_aruaru_llm_get_sanitized(path: &str) -> Response {
     let url = llm_connect_url(path);
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(10)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -873,7 +881,7 @@ mod sanitize_tests {
 
 async fn proxy_aruaru_llm_get(path: &str) -> Response {
     let url = llm_connect_url(path);
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(15)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -894,7 +902,7 @@ async fn proxy_aruaru_llm_get(path: &str) -> Response {
 /// `download-smaller`はaruaru-llm側もPOSTだがボディを取らない)。
 async fn proxy_aruaru_llm_get_as_post(path: &str) -> Response {
     let url = llm_connect_url(path);
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(600)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(600)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -919,7 +927,7 @@ async fn proxy_aruaru_llm_post(path: &str, req: Request) -> Response {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(600)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(600)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -966,7 +974,7 @@ async fn public_freelance_job_search(req: Request) -> Response {
         "max_results": 5,
         "free_only": true,
     });
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(30)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -1062,7 +1070,7 @@ async fn public_aruaru_llm_select(req: Request) -> Response {
             }),
         );
     }
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(15)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -1175,7 +1183,7 @@ async fn public_aruaru_llm_generate(path: &str, req: Request) -> Response {
 /// (訪問者自身の`127.0.0.1`を指してしまい無関係な接続先になっていた
 /// バグ)を繰り返さないよう、可否のbool値だけを返す設計にする。
 async fn aruaru_llm_reachable_from_server() -> bool {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_millis(1500)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_millis(1500)).build() {
         Ok(c) => c,
         Err(_) => return false,
     };
@@ -1213,7 +1221,7 @@ async fn public_chat_provider_complete_priority(req: Request) -> Response {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(60)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response_cors(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -1236,7 +1244,7 @@ async fn public_chat_provider_complete_priority(req: Request) -> Response {
 /// 無料AI」表示用。aruaru-llmの`GET /v1/chat-providers/active`(使用中・予備・お休み中の
 /// AI名のみ、キー等は含まない)をそのまま中継する。読み取り専用・軽量のためレート制限は課さない。
 async fn public_chat_provider_active() -> Response {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(5)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response_cors(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -1254,7 +1262,7 @@ async fn public_chat_provider_active() -> Response {
 /// ハードウェア推奨を1回でまとめて返す(管理画面が1リクエストで
 /// 「選択可能な一覧」を描画できるように)。
 async fn admin_aruaru_llm_models() -> Response {
-    let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build() {
+    let client = match reqwest::Client::builder().default_headers(crate::llm_tenant_headers()).timeout(std::time::Duration::from_secs(15)).build() {
         Ok(c) => c,
         Err(e) => return rs_json_response(StatusCode::INTERNAL_SERVER_ERROR, &serde_json::json!({"error": format!("failed to build HTTP client: {e}")})),
     };
@@ -3648,6 +3656,7 @@ async fn main() {
     sync_web_assets(&root);
 
     let db_path = db::db_path(&root);
+    let ai_gate_tokens_path = std::env::var("OPEN_ENGLISH_AI_GATE_TOKENS").map(std::path::PathBuf::from).unwrap_or_else(|_| db_path.parent().map(|p| p.join("ai-gate-tokens.json")).unwrap_or_else(|| std::path::PathBuf::from("data/ai-gate-tokens.json")));
     let db = Arc::new(Db::open(db_path).expect("failed to open local SQLite DB (data/open-english.sqlite3)"));
     println!(
         "conversation DB: {} (mirror: {})",
@@ -3776,6 +3785,15 @@ async fn main() {
                 let db = Arc::clone(&db_for_auth_set);
                 async move { auth_set_config(req, db).await }
             })));
+        // AI入口(2026-11-27、maid-cafe-vsc 向け。版なしConnect、ログイン必須、メモリ監視つき入場制限)。
+        ai_gate::init_store(ai_gate_tokens_path.clone());
+        ai_gate::spawn_monitor();
+        app = app.at("/openenglish.AiGate/RequestOtp", post(handler_fn(move |req, _p| async move { ai_gate::request_otp(req).await })));
+        app = app.at("/openenglish.AiGate/VerifyOtp", post(handler_fn(move |req, _p| async move { ai_gate::verify_otp(req).await })));
+        app = app.at("/openenglish.AiGate/Status", post(handler_fn(move |req, _p| async move { ai_gate::status(req).await })));
+        app = app.at("/openenglish.AiGate/Translate", post(handler_fn(move |req, _p| async move { ai_gate::forward(req, "Translate").await })));
+        app = app.at("/openenglish.AiGate/Generate", post(handler_fn(move |req, _p| async move { ai_gate::forward(req, "Generate").await })));
+        app = app.at("/openenglish.AiGate/Ocr", post(handler_fn(move |req, _p| async move { ai_gate::forward(req, "Ocr").await })));
         app = app.at("/openenglish.Auth/RequestOtp", post(handler_fn(move |req, _p| async move { auth_request_otp(req).await })));
         app = app.at("/openenglish.Auth/RequestSmsOtp", post(handler_fn(move |req, _p| async move { auth_request_sms_otp(req).await })));
         let db_for_verify_otp = Arc::clone(&db);
