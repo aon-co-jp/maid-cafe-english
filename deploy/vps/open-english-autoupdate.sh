@@ -7,7 +7,7 @@
 # Env overrides (for tests): FORCE_TAG=vX.Y.Z (apply even if not newer), DRY=1, OE_TEST_FAIL=1 (force health failure).
 set -uo pipefail
 
-REPO="${OE_REPO:-aon-co-jp/open-english}"
+REPO="${OE_REPO:-aon-co-jp/maid-cafe-english}"
 ASSET="open-english-installer-linux-x86_64.tar.gz"
 ROOT="${OE_ROOT:-/root/easy-web.tokyo/open-english}"
 BIN="${OE_BIN:-$ROOT/server/target/release/open-english-server}"
