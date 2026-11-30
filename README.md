@@ -1,5 +1,8 @@
 ﻿# open-english
 
+> **2026-11-30**: 本番(maid-cafe.tokyo)は [maid-cafe-tokyo](https://github.com/aon-co-jp/maid-cafe-tokyo) の `english/` から動いています。本番に関わる変更はそちらへ入れてください。 / Production (maid-cafe.tokyo) now runs from `english/` in [maid-cafe-tokyo](https://github.com/aon-co-jp/maid-cafe-tokyo); put production changes there.
+
+
 > 📛 **改名のお知らせ**: このプロジェクトは **open-english → [maid-cafe-english](https://github.com/aon-co-jp/maid-cafe-english)** に改名・お引越ししました。旧名のこのリポジトリも**永久に残し**、リンク・リリース・自動更新はそのまま使えます(更新は新旧の両方で配布)。運用URLは、https://maid-cafe.tokyo  正し実際には、ご自分のPCやタブレットやスマホにダウンロードしてご利用下さいませ。お帰りなさいませ、ご主人様！
 > ⚠️ **廃止のお知らせ(日本語)**: この `open-english` は**廃止**し、**[maid-cafe.tokyo](https://maid-cafe.tokyo/)** へ引っ越しました。
 > 英会話・学習([maid-cafe-english](https://github.com/aon-co-jp/maid-cafe-english))と、データ分析([realdata.pro](https://realdata.pro/))を1つに混ぜた(ハイブリッドにした)サイトです。
