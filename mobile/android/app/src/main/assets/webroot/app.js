@@ -1,3 +1,7 @@
+function isOwnOriginHost() {
+  const h = location.hostname;
+  return h === "easy-web.tokyo" || h.endsWith(".easy-web.tokyo") || h === "maid-cafe.tokyo" || h.endsWith(".maid-cafe.tokyo");
+}
 // open-english フロントエンド(Phase 0)。
 //
 // 正直な開示: `aruaru-llm`の`/v1/generate`は対話特化のファインチューニング
@@ -144,9 +148,27 @@
   window.fetch = (input, init) => {
     if (typeof input === "string") {
       const url = prefix && input.startsWith("/openenglish.") ? prefix + input : input;
-      return originalFetch(url, withConnectDefaults(url, init));
+      return originalFetch(url, withConnectDefaults(url, init)).then(staleCheck(url));
     }
     return originalFetch(input, init);
+  };
+  // 古い画面の自動再読み込み(2026-11-05): 旧パス(`/v1/public/...`等)の画面がブラウザに残っていると、
+  // 切り替え後のサーバーが404を返す。Connectの経路(`/openenglish.*`・`/aruaru_llm.Llm/*`)が404のときは
+  // キャッシュを避けて1回だけ自動で再読み込みする(10分以内の再発は無限ループ防止のため何もしない)。
+  // 併せて`version.json`の`buildId`ポーリング(`auto-update.js`)でも新しい版へ追従する。
+  const staleCheck = (url) => (res) => {
+    try {
+      if (res && res.status === 404 && /\/(openenglish\.v1\.[A-Za-z]+|aruaru_llm\.v1\.Llm)\//.test(url)) {
+        const last = Number(sessionStorage.getItem("openEnglish.staleReloadAt") || 0);
+        if (Date.now() - last > 600000) {
+          sessionStorage.setItem("openEnglish.staleReloadAt", String(Date.now()));
+          const u = new URL(location.href);
+          u.searchParams.set("v", String(Date.now()));
+          location.replace(u.toString());
+        }
+      }
+    } catch (e) { /* sessionStorageが使えない環境では何もしない */ }
+    return res;
   };
 })();
 
@@ -1127,6 +1149,7 @@ function autorwIsGithubConfigured() {
 async function autorwRefreshGithubStatus() {
   const el = document.getElementById("autorw-github-status");
   if (!el) return;
+  if (isOwnOriginHost()) return; // 共有WEB版では管理者専用(403になる)ため呼ばない
   const mode = "server"; // 2026-09-01: GitHubトークンはサーバー側管理モードのみに一本化
   if (mode === "server") {
     // ⑤サーバー側管理モード(2026-09-01新設): このモードはブラウザ側の
@@ -1305,6 +1328,7 @@ document.getElementById("autorw-vps-copy-env-btn")?.addEventListener("click", as
 async function autorwRefreshVpsStatus() {
   const el = document.getElementById("autorw-vps-status");
   if (!el) return;
+  if (isOwnOriginHost()) return; // 共有WEB版では管理者専用(403になる)ため呼ばない
   try {
     const res = await fetch("/openenglish.Agent/VpsStatus", { cache: "no-store" });
     const data = await res.json();
@@ -2602,9 +2626,9 @@ async function personaPromptText() {
     ? "You are Tora, a courteous butler teacher. Use short sentences around one key word, smile, use gestures, find common topics, and praise every attempt."
     : "You are Sakura, a cheerful maid teacher. Use short sentences around one key word, smile, use gestures, find common topics, and praise every attempt.";
   try {
-    const url = location.hostname.endsWith("easy-web.tokyo")
+    const url = isOwnOriginHost()
       ? "/openenglish.Persona/Prompt"
-      : "https://easy-web.tokyo/open-english/v1/public/persona/prompt";
+      : "https://maid-cafe.tokyo/openenglish.Persona/Prompt";
     const res = await fetchWithTimeout(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -3358,7 +3382,7 @@ async function askTrainer(userText) {
     // `/v1/public/aruaru-llm/v1/generate`という二重パスになってしまう
     // (実機で404を確認して発覚したバグ、2026-09-12)。先頭の`/v1`を
     // 取り除いてから公開プロキシのプレフィックスへ付け替える。
-    res = await fetchWithTimeout(`/v1/public/aruaru-llm${endpoint.replace(/^\/v1/, "")}`, fetchOpts, timeoutMs);
+    res = await fetchWithTimeout(useWebSearch ? "/openenglish.AruaruLlm/GenerateWithSearch" : "/openenglish.AruaruLlm/Generate", fetchOpts, timeoutMs);
   }
   if (!res.ok) {
     // 本文にaruaru-llm側の`error`フィールドが入っていることがあるので、
@@ -4129,7 +4153,7 @@ function topicGuideSuffix(userText) {
 // あわせて(ユーザー指示「日本語の場合は日本の今日のニュースを、英語の場合はアメリカの
 // ニュースを検索」): サーバー接続先国に固定された`/v1/news/latest`ではなく、質問の言語
 // から判定した国を指定できる`/v1/news/for?country=...`を使う。
-const SHARED_NEWS_FOR_ABSOLUTE_URL = "https://easy-web.tokyo/open-english/v1/public/news/for";
+const SHARED_NEWS_FOR_ABSOLUTE_URL = "https://maid-cafe.tokyo/openenglish.News/For";
 function newsCountryForUserText(userText) {
   // 対応中の非英語言語(学びたい言語/応答言語)は、それぞれの国名を返す。
   // 未対応の組み合わせ・自動判定不能な場合は、日本語を含むかどうかで日本/アメリカを選ぶ
@@ -4164,10 +4188,10 @@ function mentionsPastNews(userText) {
 }
 async function archiveNewsSuffix(country) {
   try {
-    const url = location.hostname.endsWith("easy-web.tokyo")
+    const url = isOwnOriginHost()
       ? `/openenglish.News/ArchiveSearch?q=${encodeURIComponent(country)}&limit=3`
-      : `https://easy-web.tokyo/open-english/v1/public/news/archive-search?q=${encodeURIComponent(country)}&limit=3`;
-    const res = await fetchWithTimeout(url, { cache: "no-store" }, AUX_TIMEOUT_MS);
+      : `https://maid-cafe.tokyo/openenglish.News/ArchiveSearch?q=${encodeURIComponent(country)}&limit=3`;
+    const res = await fetchWithTimeout(url, { method: "POST", cache: "no-store" }, AUX_TIMEOUT_MS);
     const data = await res.json();
     if (!data.items || data.items.length === 0) return "";
     const lines = data.items.map((i) => `・[${i.date || "?"}] ${i.title}${i.link ? ` (${i.link})` : ""}`).join("\n");
@@ -4184,7 +4208,7 @@ async function archiveNewsSuffix(country) {
 // Q&Aが先頭、これまでの返答(英会話の先生の口調)はその下に残す。Q&Aに接続できないときは、従来のニュース表示に戻す。
 async function newsQaCompose(userText, reply) {
   if (!mentionsNewsTopic(userText)) return reply;
-  const url = location.hostname.endsWith("maid-cafe.tokyo") ? "/openenglish.News/Ask" : "https://maid-cafe.tokyo/v1/public/news/ask";
+  const url = location.hostname.endsWith("maid-cafe.tokyo") ? "/openenglish.News/Ask" : "https://maid-cafe.tokyo/openenglish.News/Ask";
   try {
     const res = await fetchWithTimeout(`${url}?q=${encodeURIComponent(userText)}`, { cache: "no-store" }, AUX_TIMEOUT_MS);
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -4202,10 +4226,10 @@ async function newsSuffix(userText) {
   if (!mentionsNewsTopic(userText)) return "";
   const country = newsCountryForUserText(userText);
   try {
-    const url = location.hostname.endsWith("easy-web.tokyo")
+    const url = isOwnOriginHost()
       ? `/openenglish.News/For?country=${encodeURIComponent(country)}`
       : `${SHARED_NEWS_FOR_ABSOLUTE_URL}?country=${encodeURIComponent(country)}`;
-    const res = await fetchWithTimeout(url, { cache: "no-store" }, AUX_TIMEOUT_MS);
+    const res = await fetchWithTimeout(url, { method: "POST", cache: "no-store" }, AUX_TIMEOUT_MS);
     const data = await res.json();
     if (!data.items || data.items.length === 0) {
       const reason = data.last_error ? ` (${data.last_error})` : "";
@@ -10775,7 +10799,7 @@ function saveCustomQaPairs(pairs) {
 // スマホ版でも…毎回最新のDATABASE Q&AのDATAもdemoと同じ様にAIが自動回答
 // するように」への対応)。VPS側はこの読み取り専用エンドポイントに
 // `Access-Control-Allow-Origin: *`を付けてCORSを許可済み。
-const SHARED_CUSTOM_QA_ABSOLUTE_URL = "https://easy-web.tokyo/open-english/v1/custom-qa";
+const SHARED_CUSTOM_QA_ABSOLUTE_URL = "https://maid-cafe.tokyo/openenglish.CustomQa/CustomQaGet";
 
 // WEB版(easy-web.tokyo/open-english)で開発者が登録した無料枠プロバイダ
 // (Google検索→ChatGPT→Gemini→DeepSeek→Grok、日毎に自動で次へ切替)を、
@@ -10813,10 +10837,10 @@ function getSelectedAis() {
     return [];
   }
 }
-const SHARED_PRIORITY_PROVIDER_ABSOLUTE_URL = "https://easy-web.tokyo/open-english/v1/public/chat-providers/complete-priority";
+const SHARED_PRIORITY_PROVIDER_ABSOLUTE_URL = "https://maid-cafe.tokyo/openenglish.ChatProviders/CompletePriority";
 async function trySharedPriorityProviderReply(prompt) {
   if (isCloudOff()) return null;
-  const url = location.hostname === "easy-web.tokyo" ? "/openenglish.ChatProviders/CompletePriority" : SHARED_PRIORITY_PROVIDER_ABSOLUTE_URL;
+  const url = isOwnOriginHost() ? "/openenglish.ChatProviders/CompletePriority" : SHARED_PRIORITY_PROVIDER_ABSOLUTE_URL;
   try {
     // 2026-09-22追加: 文字入力・音声入力・言語翻訳に「自信がない」と判定できたときは、
     // 共有WEB版の呼び出しにもGoogle検索の裏取りを付ける(`shouldBoostWithGoogleSearch`)。
@@ -10847,9 +10871,11 @@ async function fetchSharedCustomQaPairs() {
   // (デモはサーバー側で本番へ中継、本番は自分自身のDBを返す)。それ以外
   // (PC/タブレット/スマホ版のローカルサーバー)は絶対URLで本番へ直接
   // fetchする。
-  const url = location.hostname === "easy-web.tokyo" ? "/openenglish.CustomQa/CustomQaGet" : SHARED_CUSTOM_QA_ABSOLUTE_URL;
+  const sameOrigin = isOwnOriginHost();
+  const url = sameOrigin ? "/openenglish.CustomQa/CustomQaGet" : SHARED_CUSTOM_QA_ABSOLUTE_URL;
   try {
-    const res = await fetchWithTimeout(url, { cache: "no-store" }, 4000);
+    // サーバー側はConnect(POST)。GETだと405で常に空になり、DBの回答(消費税・核武装など)が出なかった。
+    const res = await fetchWithTimeout(url, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", cache: "no-store" }, 4000);
     if (!res.ok) return [];
     const data = await res.json();
     const pairs = Array.isArray(data.pairs) ? data.pairs : [];
@@ -18872,11 +18898,11 @@ const INSTALLER_QUICK_LINK_CLOSED_KEY = "open-english.installerQuickLinkClosed";
   };
   const nameOf = (id) => AI_NAMES[id] || id;
   const sharedBase = () =>
-    location.hostname.endsWith("easy-web.tokyo") ? "/open-english" : "https://easy-web.tokyo/open-english";
+    isOwnOriginHost() ? "" : "https://maid-cafe.tokyo";
   let lastStatus = null;
   async function refreshAiInUse() {
     try {
-      const res = await fetch(sharedBase() + "/openenglish.ChatProviders/Active", { cache: "no-store" });
+      const res = await fetch(sharedBase() + "/openenglish.ChatProviders/Active", { method: "POST", cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const s = await res.json();
       try {
