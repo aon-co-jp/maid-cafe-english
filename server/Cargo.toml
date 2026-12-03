@@ -71,7 +71,7 @@ hyper = { version = "1.10", features = ["full"] }
 # libssh2/OpenSSLへのCバインディング〈ssh2クレート〉と違いvcpkg等の
 # 追加ネイティブ依存が要らずクロスプラットフォームで扱いやすいため採用)。
 # 鍵ファイルの読み込みには`russh-keys`を使う。
-russh = "0.63"
+russh = "0.65"
 async-trait = "0.1"
 # GitHubのContents API(Base64エンコードされたファイル内容)を扱うため。
 base64 = "0.22"
